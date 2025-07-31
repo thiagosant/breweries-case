@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+*.pkl
+*.egg-info/
+*.egg
+*.env
+.env
+.venv/
+venv/
+ENV/
+env/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Airflow
+airflow.db
+airflow.cfg
+unittests.cfg
+logs/
+*.log
+*.pid
+*.err
+*.out
+# Airflow SQLite DBs
+*.sqlite
+# Airflow webserver secret key
+webserver_config.py
+
+# Docker
+*.tar
+*.img
+*.dockerfile
+docker-compose.override.yml
+.docker/
+.dockerignore
+
+# VS Code
+.vscode/
+.history/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data pipeline artifacts
+data/*
+output/
+tmp/
+temp/
+cache/
+*.parquet
+*.csv
+*.tsv
+*.json
+*.xlsx
+
+# Test & coverage
+.coverage
+.tox/
+.nox/
+htmlcov/
+.cache/
+pytest_cache/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+
+# Misc
+*.bak
+*.swp
+*.swo
+*.orig
+*.rej
