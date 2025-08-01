@@ -6,12 +6,8 @@ from datetime import datetime
 import time
 import logging
 from src.utils.logging_config import setup_logging
+from src.utils import settings
 
-
-# Constants
-API_BASE_URL = "https://api.openbrewerydb.org/v1/breweries"
-PER_PAGE = 200
-BRONZE_BASE_PATH = "data/bronze/breweries"
 
 # Logging setup
 setup_logging()
@@ -33,7 +29,7 @@ def extract_breweries_data():
     logger.info("Starting the brewery extraction process...")
 
     load_date = datetime.now().strftime('%Y-%m-%d')
-    output_path = os.path.join(BRONZE_BASE_PATH, f"load_date={load_date}")
+    output_path = os.path.join(settings.BRONZE_PATH, f"load_date={load_date}")
     output_file = os.path.join(output_path, "data.json")
 
     # --- Idempotency Guarantee ---
@@ -54,11 +50,11 @@ def extract_breweries_data():
 
     # --- Pagination Loop ---
     while True:
-        params = {"page": page, "per_page": PER_PAGE}
+        params = {"page": page, "per_page": settings.API_PER_PAGE}
 
         try:
             logger.info(f"Fetching data from page {page}...")
-            response = requests.get(API_BASE_URL, params=params, timeout=30)
+            response = requests.get(settings.API_BASE_URL, params=params, timeout=settings.API_TIMEOUT)
             response.raise_for_status()
 
             data = response.json()
@@ -71,12 +67,12 @@ def extract_breweries_data():
             logger.info(f"Received {len(data)} records. Accumulated total: {len(all_breweries)}.")
 
             page += 1
-            time.sleep(0.1)  # Pause to avoid overloading the API.
+            time.sleep(0.1)  # Respectful delay to avoid overwhelming the API
 
         except requests.exceptions.HTTPError as e:
             logger.error(f"HTTP error when accessing the API on page {page}. Retrying in 5 seconds...", exc_info=True)
             time.sleep(5)
-            continue  # Retry the same page.
+            continue  # Retry the same page after a delay
 
         except requests.exceptions.RequestException as e:
             logger.critical(f"Connection error with the API on page {page}. The process will be stopped.", exc_info=True)
@@ -97,3 +93,5 @@ def extract_breweries_data():
             logger.critical(f"Error writing the JSON file: {e}", exc_info=True)
     else:
         logger.warning("No data was extracted. The output file will not be created.")
+
+extract_breweries_data()
