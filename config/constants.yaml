@@ -1,0 +1,43 @@
+# config/constants.yaml
+
+# Medallion Data Storage Paths
+paths:
+  bronze: "data/bronze/breweries"
+  silver: "data/silver/breweries"
+  gold: "data/gold/breweries_by_type_location"
+
+# Data Transformation
+transformations:
+  columns_to_drop:
+    - "address_2"
+    - "address_3"
+    - "state_province"
+    - "street"
+  
+  rename_mapping:
+    id: "brewery_id"
+    name: "brewery_name"
+    address_1: "street_address"
+    phone: "phone_number"
+    website_url: "website"
+
+  # Data types for each column
+  data_types:
+    brewery_id: "string"
+    brewery_name: "string"
+    brewery_type: "string"
+    street_address: "string"
+    city: "string"
+    state: "string"
+    postal_code: "string"
+    country: "string"
+    longitude: "double"
+    latitude: "double"
+    phone_number: "string"
+    website: "string"
+
+# API Configuration
+api:
+  base_url: "https://api.openbrewerydb.org/v1/breweries"
+  timeout_seconds: 30
+  per_page: 200
