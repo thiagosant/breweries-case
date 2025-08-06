@@ -1,33 +1,42 @@
+# -*- coding: utf-8 -*-
 # src/silver/transform_breweries.py
 
 import os
 import logging
-import shutil
-import stat
+import sys
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import col, trim, current_timestamp
-from pyspark.sql.types import StringType, DoubleType, IntegerType, LongType, BooleanType, TimestampType
-import pandas
-import pyarrow
+from pyspark.sql.types import (
+    StringType, DoubleType, IntegerType, LongType, BooleanType, TimestampType, DataType
+)
+from typing import Optional
+
 from src.utils.logging_config import setup_logging
 from src.utils import settings
 
+# --- Constants ---
+SPARK_TYPE_MAP = {
+    "string": StringType(),
+    "double": DoubleType(),
+    "integer": IntegerType(),
+    "long": LongType(),
+    "boolean": BooleanType(),
+    "timestamp": TimestampType()
+}
 
-# Logging setup
+# --- Logging Configuration ---
 setup_logging()
 logger = logging.getLogger(__name__)
 
 
-def create_spark_session(app_name: str = "BreweryBronzeToSilver") -> SparkSession:
+def _create_spark_session(app_name: str = "BreweryBronzeToSilver") -> SparkSession:
     """
-    Creates and returns a Spark session with robust configurations for local Windows dev.
+    Creates and returns a Spark session configured for the transformation job.
     """
     try:
         logger.info("Creating Spark session...")
-        
-        spark_temp_dir = "C:/spark-temp"
-        if not os.path.exists(spark_temp_dir):
-            logger.warning(f"Spark temporary directory '{spark_temp_dir}' does not exist. Please create it.")
+        spark_temp_dir = "/tmp/spark-temp"
+        os.makedirs(spark_temp_dir, exist_ok=True)
 
         spark = (
             SparkSession.builder
@@ -35,9 +44,6 @@ def create_spark_session(app_name: str = "BreweryBronzeToSilver") -> SparkSessio
             .master("local[*]")
             .config("spark.driver.memory", "2g")
             .config("spark.sql.legacy.timeParserPolicy", "LEGACY")
-            # Disable speculative execution to avoid issues with local development
-            .config("spark.speculation", "false")
-            # Set the temporary directory for Spark to avoid permission issues on Windows
             .config("spark.local.dir", spark_temp_dir)
             .getOrCreate()
         )
@@ -48,150 +54,129 @@ def create_spark_session(app_name: str = "BreweryBronzeToSilver") -> SparkSessio
         raise
 
 
-def find_latest_load_date_path(base_path: str) -> str:
+def _find_latest_input_path(base_path: str) -> str:
     """
-    Finds the most recent partition directory (load_date) in the Bronze layer.
+    Finds the path to the most recent partition in the Bronze data directory.
     """
     logger.info(f"Searching for the latest load directory in: {base_path}")
-    if not os.path.exists(base_path) or not os.listdir(base_path):
-        raise FileNotFoundError(f"Bronze layer directory '{base_path}' not found or is empty.")
+    try:
+        partitions = [d for d in os.listdir(base_path) if os.path.isdir(os.path.join(base_path, d))]
+        if not partitions:
+            raise FileNotFoundError(f"No partition directories found in '{base_path}'.")
 
-    partitions = [d for d in os.listdir(base_path) if os.path.isdir(os.path.join(base_path, d))]
-    if not partitions:
-        raise FileNotFoundError(f"No 'load_date' partition directories found in '{base_path}'.")
+        latest_partition = max(partitions)
+        logger.info(f"Latest partition found: {latest_partition}")
+        
+        return os.path.join(base_path, latest_partition, "data.json")
+    except FileNotFoundError:
+        logger.error(f"The source directory '{base_path}' was not found or is empty.")
+        raise
+    except Exception as e:
+        logger.error(f"An unexpected error occurred while finding the latest path: {e}", exc_info=True)
+        raise
 
-    latest_partition = sorted(partitions, reverse=True)[0]
-    logger.info(f"Latest partition found: {latest_partition}")
-    
-    return os.path.join(base_path, latest_partition, "data.json")
 
-
-def transform_data(df: DataFrame) -> DataFrame:
+def _transform_data(df: DataFrame) -> DataFrame:
     """
-    Applies a series of transformations to the breweries DataFrame,
-    including dropping, renaming, type casting, and adding a timestamp.
+    Applies transformations: drops columns, renames, casts types, and cleans data.
     """
     logger.info("Starting data transformation...")
     
-    # 1. Drop unnecessary columns
-    transformed_df = df.drop(*settings.COLUMNS_TO_DROP)
+    select_expressions = []
+    for old_name in df.columns:
+        if old_name in settings.COLUMNS_TO_DROP:
+            continue
 
-    # 2. Rename columns based on the provided mapping
-    for old_name, new_name in settings.RENAME_MAPPING.items():
-        if old_name in transformed_df.columns:
-            transformed_df = transformed_df.withColumnRenamed(old_name, new_name)
-    
-    # 3. Apply data types
-    logger.info("Applying schema and data types from settings...")
-    spark_type_map = {
-        "string": StringType(),
-        "double": DoubleType(),
-        "integer": IntegerType(),
-        "long": LongType(),
-        "boolean": BooleanType(),
-        "timestamp": TimestampType()
-    }
+        new_name = settings.RENAME_MAPPING.get(old_name, old_name)
+        target_type_str = settings.DATA_TYPES.get(new_name)
+        
+        current_col = col(old_name)
+        spark_type: Optional[DataType] = None
 
-    for column_name, type_string in settings.DATA_TYPES.items():
-        if column_name in transformed_df.columns:
-            spark_type = spark_type_map.get(type_string)
-            if not spark_type:
-                logger.warning(f"Unsupported type '{type_string}' for column '{column_name}'. Skipping type cast.")
-                continue
+        if target_type_str:
+            spark_type = SPARK_TYPE_MAP.get(target_type_str)
+            if spark_type:
+                if isinstance(spark_type, StringType):
+                    current_col = trim(current_col)
+                select_expressions.append(current_col.cast(spark_type).alias(new_name))
+            else:
+                logger.warning(f"Unsupported type '{target_type_str}' for column '{new_name}'. Skipping type conversion.")
+                select_expressions.append(current_col.alias(new_name))
+        else:
+            logger.warning(f"No data type defined for '{new_name}'. Keeping as is.")
+            select_expressions.append(current_col.alias(new_name))
             
-            # If the type is StringType, trim whitespace
-            if isinstance(spark_type, StringType):
-                transformed_df = transformed_df.withColumn(column_name, trim(col(column_name)))
-            
-            # Cast the column to the specified Spark type
-            transformed_df = transformed_df.withColumn(column_name, col(column_name).cast(spark_type))
-    
-    # 4. Add a transformation timestamp
+    transformed_df = df.select(*select_expressions)
     transformed_df = transformed_df.withColumn("transformation_timestamp_utc", current_timestamp())
             
-    logger.info("Data transformation completed.")
+    logger.info("Data transformation complete.")
     return transformed_df
 
 
-def handle_remove_readonly(func, path, exc):
+def _deduplicate_data(df: DataFrame) -> DataFrame:
     """
-    Error handler for shutil.rmtree.
-
-    If the error is due to a read-only file, it changes the file's mode
-    and retries the removal. Otherwise, it re-raises the error.
-    `exc` is a tuple of (type, value, traceback).
+    Removes duplicate rows and logs the result.
     """
-    excvalue = exc[1]
-    if func in (os.rmdir, os.remove, os.unlink) and excvalue.errno == 13: # 13 is "Permission Denied"
-        logger.warning(f"Permission denied on {path}. Attempting to change permissions and retry.")
-        os.chmod(path, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)  # 0777
-        func(path)
-    else:
-        raise
+    logger.info("Starting deduplication process...")
+    initial_count = df.count()
+    
+    deduplicated_df = df.dropDuplicates()
+    
+    final_count = deduplicated_df.count()
+    duplicates_removed = initial_count - final_count
+    
+    logger.info(f"Deduplication complete. Removed {duplicates_removed} duplicate rows.")
+    logger.info(f"Count before: {initial_count}, Count after: {final_count}.")
+    
+    return deduplicated_df
 
 
-def clean_output_directory(path: str):
-    """
-    Removes the output directory if it exists to ensure a clean write.
-    Includes a robust error handler for Windows permission issues.
-    """
-    try:
-        if os.path.exists(path):
-            logger.warning(f"Output directory '{path}' already exists. Removing it for a clean run.")
-            # Attempt to remove the directory and handle read-only files.
-            shutil.rmtree(path, onerror=handle_remove_readonly)
-            logger.info("Output directory removed successfully.")
-    except Exception as e:
-        logger.error(f"Error removing directory {path}: {e}", exc_info=True)
-        raise
-
-
-def run_bronze_to_silver_transformation():
+def run_silver_transformation_job():
     """
     Orchestrates the ETL process from the Bronze to the Silver layer.
     """
-    logger.info("--- Starting Bronze to Silver transformation script ---")
-    spark = None
+    logger.info("--- Starting Bronze to Silver transformation job ---")
+    spark: Optional[SparkSession] = None
     try:
-        # Clean the output directory before starting.
-        clean_output_directory(settings.SILVER_PATH)
-
-        spark = create_spark_session()
+        # 1. Create a Spark session
+        spark = _create_spark_session()
         
-        input_json_path = find_latest_load_date_path(settings.BRONZE_PATH)
-        
+        # 2. Find and read the latest Bronze data
+        input_json_path = _find_latest_input_path(settings.BRONZE_PATH)
         logger.info(f"Reading JSON data from: {input_json_path}")
         bronze_df = spark.read.option("multiline", "true").json(input_json_path)
 
-        silver_df = transform_data(bronze_df)
+        # 3. Apply transformations
+        transformed_df = _transform_data(bronze_df)
         
-        logger.info("Transformed DataFrame schema:")
+        # 4. Deduplicate data
+        silver_df = _deduplicate_data(transformed_df)
+        
+        logger.info("Schema of the transformed DataFrame:")
         silver_df.printSchema()
-        logger.info("Sample of transformed data:")
+        logger.info("Sample of the transformed data:")
         silver_df.show(5, truncate=False)
 
-        # WORKAROUND: Writing with Pandas/PyArrow
-        # Using Pandas and PyArrow to write the DataFrame to Parquet format
-        logger.warning("Applying Pandas/PyArrow write workaround for local development.")
-        
-        pandas_df = silver_df.toPandas()
-        
-        logger.info(f"Saving data with Pandas to: {settings.SILVER_PATH}")
-        pandas_df.to_parquet(
-            path=settings.SILVER_PATH,
-            engine='pyarrow',
-            partition_cols=['state']
+        # 5. Write data to Silver layer, ensuring idempotency with overwrite mode
+        logger.info(f"Saving data to Parquet at: {settings.SILVER_PATH}")
+        (silver_df.write
+            .mode("overwrite")
+            .partitionBy("state")
+            .parquet(settings.SILVER_PATH)
         )
         
-        logger.info("Data successfully saved to the Silver layer using Pandas/PyArrow!")
+        logger.info("--- Bronze to Silver transformation job finished successfully ---")
 
     except FileNotFoundError as e:
-        logger.error(f"File error: {e}", exc_info=True)
+        logger.error(f"Input data not found: {e}", exc_info=True)
+        sys.exit(1)
     except Exception as e:
-        logger.critical(f"An unexpected error occurred during execution: {e}", exc_info=True)
+        logger.critical(f"An unexpected error occurred during the transformation job: {e}", exc_info=True)
+        sys.exit(1)
     finally:
         if spark:
             logger.info("Stopping Spark session.")
             spark.stop()
 
-    logger.info("--- Bronze to Silver transformation process finished ---")
+if __name__ == "__main__":
+    run_silver_transformation_job()
