@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 # src/utils/settings.py
 
 import yaml

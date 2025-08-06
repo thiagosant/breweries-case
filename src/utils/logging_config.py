@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 # src/utils/logging_config.py
 
 import logging.config
