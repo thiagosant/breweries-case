@@ -15,6 +15,7 @@ ENV/
 env/
 pip-log.txt
 pip-delete-this-directory.txt
+.pytest_cache
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -39,7 +40,6 @@ webserver_config.py
 *.dockerfile
 docker-compose.override.yml
 .docker/
-.dockerignore
 
 # VS Code
 .vscode/

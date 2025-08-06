@@ -1,0 +1,29 @@
+# Ignorar o ambiente virtual do Python
+.venv
+venv
+env
+
+# Ignorar arquivos de cache do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Ignorar arquivos de configuração do editor/IDE
+.vscode/
+.idea/
+
+# Ignorar arquivos do Git
+.git
+.gitignore
+
+# Ignorar arquivos de build do Docker
+Dockerfile
+docker-compose.yml
+
+# Ignorar dados locais, pois serão montados via volume
+# Comente a linha abaixo se você preferir copiar os dados iniciais para a imagem.
+data/
+
+# Ignorar a pasta docker, que pode conter outros artefatos
+docker/

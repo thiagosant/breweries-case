@@ -2,9 +2,9 @@
 
 # Medallion Data Storage Paths
 paths:
-  bronze: "data/bronze/breweries"
-  silver: "data/silver/breweries"
-  gold: "data/gold/breweries_by_type_location"
+  bronze: "/opt/airflow/data/bronze/breweries"
+  silver: "/opt/airflow/data/silver/breweries"
+  gold: "/opt/airflow/data/gold/breweries_by_type_location"
 
 # Data Transformation
 transformations:

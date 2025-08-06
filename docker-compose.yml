@@ -1,0 +1,68 @@
+# Common configuration block for all Airflow services.
+x-airflow-common: &airflow-common
+  # Specifies that the Docker image should be built from the Dockerfile in the current directory.
+  build: .
+  # Defines environment variables for Airflow configuration.
+  environment:
+    AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/db/airflow.db
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/breweries-case/dags
+  # Mounts named volumes to persist data across container restarts.
+  volumes:
+    # Project files are now copied into the image during the build process,
+    # so the local project directory is no longer mounted directly.
+    - airflow-data:/opt/airflow/data
+    - airflow-logs:/opt/airflow/logs
+    - airflow-db:/opt/airflow/db
+
+services:
+  # Initialization service: prepares the Airflow environment on the first run.
+  airflow-init:
+    <<: *airflow-common
+    # Runs as the root user to set necessary permissions on mounted volumes.
+    user: root
+    command:
+      - bash
+      - -c
+      - |
+        # Ensure the project directory exists and set correct ownership.
+        # This is crucial for preventing permission issues with Docker volumes.
+        mkdir -p /opt/airflow/breweries-case && \
+        chown -R airflow:root /opt/airflow/breweries-case /opt/airflow/data
+        # Execute Airflow commands as the 'airflow' user.
+        exec su airflow -c " \
+          airflow db init && \
+          airflow users create \
+            --username admin \
+            --password admin \
+            --firstname Admin \
+            --lastname User \
+            --role Admin \
+            --email admin@example.com \
+        "
+
+  # Webserver service: provides the Airflow user interface.
+  airflow-webserver:
+    <<: *airflow-common
+    ports:
+      - "8080:8080"
+    command: airflow webserver
+    depends_on:
+      - airflow-init
+    restart: always
+
+  # Scheduler service: responsible for triggering and scheduling DAGs.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: airflow scheduler
+    depends_on:
+      - airflow-init
+    restart: always
+
+# Defines named volumes for persistent data storage.
+volumes:
+  airflow-logs:
+  airflow-db:
+  airflow-data:

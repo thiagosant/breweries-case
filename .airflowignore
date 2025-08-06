@@ -1,0 +1,57 @@
+# .airflowignore for the breweries-case project
+
+# Ignore Python cache and compiled files
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Ignore virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Ignore Git files and directories
+.git/
+.gitignore
+
+# Ignore Docker files and directories
+.docker/
+.dockerignore
+Dockerfile
+docker-compose.yml
+
+# Ignore IDE configuration files
+.vscode/
+.idea/
+.history/
+
+# Ignore test and coverage files
+tests/
+.coverage
+.pytest_cache/
+htmlcov/
+
+# Ignore dependencies and other manifest files
+requirements.txt
+poetry.lock
+pyproject.toml
+
+# Ignore configuration files that are not DAGs
+config/
+
+# Ignore the data folder, which is mounted via volume
+data/
+
+# Ignore Airflow logs and other runtime artifacts
+logs/
+*.log
+airflow.db
+unittests.cfg
+webserver_config.py
+
+# Ignore miscellaneous files
+*.bak
+*.swp
+*.swo
